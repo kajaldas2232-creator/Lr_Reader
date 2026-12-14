@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POD Renamer – LR number</title>
+<meta name="claude:search" content="Bulk renamer for delivery proof (POD) photos. Upload many POD pictures, the page reads the LR number from the barcode on each one and renames the files, then gives them back in one ZIP with the original image bytes untouched. Also described as a barcode-to-filename tool or bulk image renamer.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f9;--fg:#15181d;--muted:#6a717c;--card:#fff;--line:#e2e5ea;--accent:#0b6bcb;--accent-fg:#fff;--ok:#12805c;--warn:#b45309;--bad:#b42318;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#101216;--fg:#eceef2;--muted:#98a0ac;--card:#1a1d23;--line:#2c313a;--accent:#4a9df0;--accent-fg:#071522;--ok:#4cc89a;--warn:#f0a548;--bad:#ff8a80}}
+:root[data-theme="dark"]{--bg:#101216;--fg:#eceef2;--muted:#98a0ac;--card:#1a1d23;--line:#2c313a;--accent:#4a9df0;--accent-fg:#071522;--ok:#4cc89a;--warn:#f0a548;--bad:#ff8a80}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:18px 14px 40px}
+h1{font-size:22px;margin:4px 0 2px}
+.sub{color:var(--muted);margin:0 0 16px}
+#drop{display:block;border:2px dashed var(--line);border-radius:14px;background:var(--card);padding:26px 14px;text-align:center;cursor:pointer}
+#drop.over{border-color:var(--accent)}
+#drop b{display:block;font-size:16px}
+#drop span{color:var(--muted);font-size:13px}
+#file{display:none}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+.bar label{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
+input[type=text]{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-width:0}
+input[type=text]:focus{outline:2px solid var(--accent);outline-offset:-1px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:8px;padding:7px 12px;cursor:pointer}
+button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+#sum{font-size:14px;margin:10px 0}
+#msg{font-size:13px;min-height:18px;color:var(--muted);margin-bottom:8px}
+.card{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px}
+.card img{width:64px;height:64px;object-fit:cover;border-radius:8px;background:var(--bg);flex:none}
+.mid{flex:1;min-width:0}
+.orig{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:5px}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.row input{flex:1 1 130px}
+.ext{color:var(--muted);font-size:13px}
+.chip{font-size:12px;border-radius:99px;padding:2px 9px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.chip.ok{color:var(--ok);border-color:var(--ok)}
+.chip.warn{color:var(--warn);border-color:var(--warn)}
+.chip.btn{cursor:pointer;text-decoration:underline}
+.side{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.side button{padding:5px 10px;font-size:13px}
+.note{color:var(--muted);font-size:13px;margin-top:18px}
+input[type=text]{font-size:16px}
+#qt{position:fixed;inset:0;z-index:20;background:var(--bg);overflow:auto;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px calc(env(safe-area-inset-bottom,0px) + 12px)}
+.qhead,.qrow{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.qrow input{flex:1;font-size:22px;padding:10px}
+.qhint{font-size:12px;color:var(--muted)}
+#qimg canvas{width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:#fff}
+.card{align-items:flex-start;min-width:0}
+html,body{max-width:100%;overflow-x:hidden}
+@media (max-width:480px){.card img{width:52px;height:52px}}
+</style>
+</head>
+<body>
+<main>
+<h1>POD Renamer</h1>
+<p class="sub">Upload your POD photos. Each one is renamed with its LR number, read from the barcode, and the original files are kept untouched.</p>
+
+<label id="drop" for="file"><b>Tap to choose photos, or drop them here</b><span>Select as many as you like. Everything is processed on your device.</span></label>
+<input id="file" type="file" accept="image/*" multiple>
+
+<div class="bar">
+  <label>Text after LR (optional) <input id="suffix" type="text" placeholder="e.g. _POD" size="9"></label>
+  <button id="zip" class="primary" disabled>Download all (ZIP)</button>
+  <button id="quick" hidden>Type unread quickly</button>
+  <button id="chk" hidden>Check reads</button>
+  <button id="askall" hidden>Ask Claude</button>
+  <button id="clear" disabled>Clear all</button>
+</div>
+<div id="sum"></div>
+<div id="msg"></div>
+<div id="list"></div>
+
+<p class="note">The ZIP stores your original image files exactly as they are, with no re-compression, so there is no quality loss. If a barcode can’t be read, the page tries OCR (reading the printed number), and then you can ask Claude or type it. Check any number that isn’t marked “Found” against the photo.</p>
+</main>
+
+<div id="qt" hidden>
+  <div class="qhead"><b id="qcount"></b><button id="qclose">Close</button></div>
+  <div class="qrow"><input id="qin" type="text" inputmode="numeric" autocomplete="off" placeholder="Type LR number"><button id="qok" class="primary">Save &amp; next</button></div>
+  <div class="qrow"><button id="qskip">Skip this one</button><span class="qhint">Tap the picture to switch between zoomed and full photo.</span></div>
+  <div id="qimg"></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+(function(){
+var $=function(s){return document.querySelector(s)};
+var items=[],dl=null,busy=false,uid=0,sampleFn=null;
+var list=$('#list'),msg=$('#msg'),sum=$('#sum'),zipBtn=$('#zip'),clearBtn=$('#clear'),suffixEl=$('#suffix'),askAll=$('#askall'),quickBtn=$('#quick'),chkBtn=$('#chk');
+
+try{ if(window.claude&&claude.use){
+  claude.use('downloads').then(function(d){dl=d;update();}).catch(function(){});
+  claude.use('sample').then(function(s){ if(!s||typeof s.limits!=='function') return; return s.limits().then(function(l){ if(l&&l.images) sampleFn=s; }); }).then(update).catch(function(){});
+} }catch(e){}
+
+/* ---------- barcode reading ---------- */
+var det=null;
+try{ if('BarcodeDetector' in window){ det=new BarcodeDetector({formats:['code_128','code_39','ean_13','itf']}); } }catch(e){ det=null; }
+var Z=window.ZXing, reader=null, hints=null;
+if(Z){
+  reader=new Z.MultiFormatReader();
+  hints=new Map();
+  hints.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.CODE_128,Z.BarcodeFormat.CODE_39,Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.ITF]);
+  hints.set(Z.DecodeHintType.TRY_HARDER,true);
+}
+function clean(s){ return String(s||'').trim().replace(/[^A-Za-z0-9_-]/g,''); }
+function draw(img,sx,sy,sw,sh,maxSide,angle,enh){
+  var sc=Math.min(1,maxSide/Math.max(sw,sh)), w=Math.round(sw*sc), h=Math.round(sh*sc), r=angle*Math.PI/180;
+  var cw=Math.ceil(Math.abs(w*Math.cos(r))+Math.abs(h*Math.sin(r))), ch=Math.ceil(Math.abs(w*Math.sin(r))+Math.abs(h*Math.cos(r)));
+  var c=document.createElement('canvas'); c.width=cw; c.height=ch;
+  var x=c.getContext('2d',{willReadFrequently:true});
+  x.fillStyle='#fff'; x.fillRect(0,0,cw,ch);
+  x.translate(cw/2,ch/2); x.rotate(r);
+  x.drawImage(img,sx,sy,sw,sh,-w/2,-h/2,w,h);
+  if(enh) enhance(c);
+  return c;
+}
+function enhance(c){
+  var x=c.getContext('2d',{willReadFrequently:true}),d=x.getImageData(0,0,c.width,c.height),p=d.data,n=p.length/4,h=new Uint32Array(256),i,g,s=0,lo=0,hi=255;
+  for(i=0;i<n;i++){ g=(p[i*4]*77+p[i*4+1]*150+p[i*4+2]*29)>>8; p[i*4]=g; h[g]++; }
+  for(i=0;i<256;i++){ s+=h[i]; if(s>=n*0.01){lo=i;break;} }
+  s=0; for(i=255;i>=0;i--){ s+=h[i]; if(s>=n*0.55){hi=i;break;} }
+  if(hi<=lo+10) return;
+  var k=255/(hi-lo);
+  for(i=0;i<n;i++){ g=(p[i*4]-lo)*k; g=g<0?0:g>255?255:g; p[i*4]=p[i*4+1]=p[i*4+2]=g; p[i*4+3]=255; }
+  x.putImageData(d,0,0);
+}
+async function tryCanvas(c){
+  if(det){ try{ var r=await det.detect(c); if(r.length){ var v=clean(r[0].rawValue); if(v.length>=4) return v; } }catch(e){} }
+  if(reader){
+    var bins=[Z.HybridBinarizer,Z.GlobalHistogramBinarizer];
+    for(var i=0;i<bins.length;i++){
+      try{
+        var src=new Z.HTMLCanvasElementLuminanceSource(c);
+        var res=reader.decode(new Z.BinaryBitmap(new bins[i](src)),hints);
+        var t=clean(res.getText()); if(t.length>=4) return t;
+      }catch(e){}
+    }
+  }
+  return null;
+}
+async function readLR(img){
+  var W=img.naturalWidth,H=img.naturalHeight;
+  var tries=[];
+  function add(x,y,w,h,m,a,e){ tries.push(function(){return draw(img,W*x,H*y,W*w,H*h,m,a,e)}); }
+  [0,-3,3,-6,6].forEach(function(a){ add(0.45,0,0.55,0.45,2200,a,false); });
+  add(0.45,0,0.55,0.45,1300,0,false); add(0.45,0,0.55,0.45,1300,0,true);
+  [0,-4,4].forEach(function(a){ add(0.45,0,0.55,0.45,2200,a,true); });
+  [0,-6,6,-12,12,90,-90,180].forEach(function(a){ add(0,0,1,1,2600,a,false); });
+  [0,0.25,0.5].forEach(function(y){ [0,0.25,0.5].forEach(function(x){ add(x,y,0.5,0.5,2200,0,true); }); });
+  for(var i=0;i<tries.length;i++){
+    var v=await tryCanvas(tries[i]());
+    if(v) return v;
+    await new Promise(function(r){setTimeout(r,0)});
+  }
+  return null;
+}
+function loadImg(url){
+  return new Promise(function(res,rej){ var i=new Image(); i.onload=function(){res(i)}; i.onerror=function(){rej(new Error('decode'))}; i.src=url; });
+}
+
+/* ---------- naming ---------- */
+function safe(s){ return String(s).replace(/[\\\/:*?"<>|\u0000-\u001f]/g,'').trim(); }
+function extOf(f){ var m=f.name.match(/\.[A-Za-z0-9]+$/); return m?m[0].toLowerCase():'.jpg'; }
+function baseName(it){ return safe(it.lr)+safe(suffixEl.value); }
+function names(){
+  var used={},out=new Map();
+  items.forEach(function(it){
+    if(!safe(it.lr)) return;
+    var b=baseName(it),e=extOf(it.file),n=b+e,k=1;
+    while(used[n.toLowerCase()]){ k++; n=b+'_'+k+e; }
+    used[n.toLowerCase()]=1; out.set(it,n);
+  });
+  return out;
+}
+
+/* ---------- UI ---------- */
+function chip(it,cls,txt){ it.chip.className='chip '+cls+(/tap to check/.test(txt)?' btn':''); it.chip.textContent=txt; }
+function update(){
+  var nm=names(), ready=nm.size, miss=items.length-ready;
+  var dups=0; nm.forEach(function(n,it){ if(n!==safe(it.lr)+safe(suffixEl.value)+extOf(it.file)) dups++; });
+  zipBtn.disabled=!(canSave()&&ready&&!busy);
+  zipBtn.textContent=ready?'Download all ('+ready+') as ZIP':'Download all (ZIP)';
+  var unread=items.filter(function(i){return i.state==='miss'&&!safe(i.lr)}).length;
+  askAll.hidden=!(sampleFn&&unread); askAll.disabled=busy; askAll.textContent='Ask Claude to read '+unread+' unread';
+  quickBtn.hidden=!unread; quickBtn.disabled=busy; quickBtn.textContent='Type '+unread+' unread quickly';
+  var tochk=items.filter(function(i){return i.state==='ocr'||i.state==='ai'}).length;
+  chkBtn.hidden=!tochk; chkBtn.disabled=busy; chkBtn.textContent='Check '+tochk+' OCR/Claude read'+(tochk>1?'s':'');
+  clearBtn.disabled=!items.length;
+  sum.textContent=items.length?(ready+' of '+items.length+' named'+(miss?' · '+miss+' need an LR number':'')+(dups?' · '+dups+' duplicate LR, numbered _2, _3':'')):'';
+  items.forEach(function(it){ it.save.disabled=!(canSave()&&safe(it.lr)); it.ext.textContent=extOf(it.file); });
+  if(!canSave()&&items.length&&!msg.textContent) msg.textContent='Saving is not available in this view. Open the page in your browser to download.';
+}
+function addItem(file){
+  var it={id:++uid,file:file,lr:'',url:URL.createObjectURL(file)};
+  var el=document.createElement('div'); el.className='card';
+  var im=document.createElement('img'); im.alt=''; im.src=it.url;
+  var mid=document.createElement('div'); mid.className='mid';
+  var o=document.createElement('div'); o.className='orig'; o.textContent=file.name;
+  var row=document.createElement('div'); row.className='row';
+  var inp=document.createElement('input'); inp.type='text'; inp.placeholder='LR number';
+  var ext=document.createElement('span'); ext.className='ext';
+  var ch=document.createElement('span'); ch.className='chip'; ch.textContent='Queued';
+  row.appendChild(inp); row.appendChild(ext);
+  var side=document.createElement('div'); side.className='side';
+  var sv=document.createElement('button'); sv.textContent='Save'; sv.disabled=true;
+  var rm=document.createElement('button'); rm.textContent='Remove';
+  var ai=document.createElement('button'); ai.textContent='Ask Claude'; ai.hidden=true;
+  side.appendChild(ch); side.appendChild(sv); side.appendChild(ai); side.appendChild(rm);
+  mid.appendChild(o); mid.appendChild(row); mid.appendChild(side);
+  el.appendChild(im); el.appendChild(mid);
+  it.el=el; it.inp=inp; it.chip=ch; it.ext=ext; it.save=sv; it.ai=ai; it.state='queued';
+  ai.addEventListener('click',function(){ askClaude([it]); });
+  ch.addEventListener('click',function(){ if(/tap to check/.test(ch.textContent)) qOpen([it]); });
+  inp.addEventListener('input',function(){ it.lr=inp.value; if(it.state!=='ok'){ chip(it,safe(it.lr)?'ok':'warn',safe(it.lr)?'Typed':'Needs LR'); } update(); });
+  sv.addEventListener('click',function(){ saveOne(it); });
+  rm.addEventListener('click',function(){ URL.revokeObjectURL(it.url); items=items.filter(function(x){return x!==it}); el.remove(); update(); });
+  items.push(it); list.appendChild(el);
+  return it;
+}
+async function run(queue){
+  if(busy) return; busy=true; update();
+  while(queue.length){
+    var it=queue.shift(); if(items.indexOf(it)<0) continue;
+    chip(it,'','Reading…');
+    var lr=null;
+    var viaOcr=false;
+    try{ var img=await loadImg(it.url); lr=await readLR(img); if(!lr&&window.Tesseract){ chip(it,'','Reading text…'); lr=await ocrLR(img); viaOcr=!!lr; } }catch(e){ it.broken=true; }
+    if(items.indexOf(it)<0) continue;
+    if(lr){ it.lr=lr; it.inp.value=lr; it.state=viaOcr?'ocr':'ok'; chip(it,viaOcr?'warn':'ok',viaOcr?'OCR read · tap to check':'Found'); }
+    else{ it.state='miss'; chip(it,'warn',it.broken?'Can’t preview, type LR':'Not read, type LR'); it.ai.hidden=!sampleFn; }
+    update();
+  }
+  busy=false; update();
+}
+async function askClaude(arr){
+  if(!sampleFn) return;
+  var todo=arr.filter(function(i){return items.indexOf(i)>=0&&!safe(i.lr)});
+  var openQ=false;
+  busy=true; update();
+  for(var k=0;k<todo.length;k++){
+    var it=todo[k]; chip(it,'','Asking Claude…'); msg.textContent='Asking Claude ('+(k+1)+' of '+todo.length+')…';
+    var tm=0;
+    try{
+      var img=await loadImg(it.url);
+      var ctl=new AbortController(); tm=setTimeout(function(){ctl.abort()},40000);
+      var c=draw(img,0,0,img.naturalWidth,img.naturalHeight,1800,0,false);
+      var blob=await new Promise(function(r){ c.toBlob(r,'image/jpeg',0.88); });
+      var r=await sampleFn('This is a photo of a Delhivery POD (proof of delivery) slip. Find the large LR number printed at the top right of the slip, directly beside the barcode. It is usually 9 digits. Read each digit carefully. Reply with only the digits, or NONE if you cannot read it clearly.',{images:[blob],cache:false,modelTier:'quick',signal:ctl.signal}); clearTimeout(tm);
+      var m=String(r.text).match(/\d{8,12}/);
+      if(m){ it.lr=m[0]; it.inp.value=m[0]; it.state='ai'; it.ai.hidden=true; chip(it,'warn','Claude read · tap to check'); }
+      else{ chip(it,'warn','Still not read, type LR'); }
+    }catch(e){
+      clearTimeout(tm);
+      var cd=e&&e.code;
+      chip(it,'warn',cd==='cancelled'?'Timed out, type LR':'Not read, type LR');
+      if(cd==='rate_limited'){ msg.textContent='Claude is busy or your usage is used up. Switching to quick typing.'; openQ=true; break; }
+      if(cd==='not_granted'||cd==='sampling_disabled'||cd==='session_expired'||cd==='images_unavailable'){ msg.textContent='Reading with Claude isn’t available. Switching to quick typing.'; sampleFn=null; openQ=true; break; }
+    }
+    update();
+  }
+  busy=false;
+  if(/^Asking/.test(msg.textContent)) msg.textContent='Done. Please double-check the numbers Claude read.';
+  update();
+  if(openQ) qOpen();
+}
+askAll.addEventListener('click',function(){ askClaude(items.filter(function(i){return i.state==='miss'&&!safe(i.lr)})); });
+var standalone=!window.claude;
+function canSave(){ return !!dl||standalone; }
+function doSave(name,data){
+  if(dl) return dl.save({filename:name,data:data});
+  var a=document.createElement('a'),u=URL.createObjectURL(data);
+  a.href=u; a.download=name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){URL.revokeObjectURL(u)},8000);
+  return Promise.resolve();
+}
+var ocrW=null,ocrState=0,ocrNoted=false;
+async function ocrInit(){
+  if(ocrState) return ocrState===1;
+  if(!window.Tesseract){ ocrState=-1; return false; }
+  try{
+    var w=await Promise.race([Tesseract.createWorker('eng'),new Promise(function(_,rej){ setTimeout(function(){rej(new Error('timeout'))},30000); })]);
+    try{ await w.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'11'}); }catch(e){}
+    ocrW=w; ocrState=1; return true;
+  }catch(e){ ocrState=-1; return false; }
+}
+async function ocrLR(img){
+  if(!(await ocrInit())){
+    if(!ocrNoted){ ocrNoted=true; msg.textContent='OCR could not start here (it needs to download language data). Barcode reading, Ask Claude and typing still work.'; }
+    return null;
+  }
+  var W=img.naturalWidth,H=img.naturalHeight;
+  var cs=[function(){return draw(img,W*0.35,0,W*0.65,H*0.4,1600,0,true)},function(){return draw(img,0,0,W,H,2200,0,true)}];
+  for(var i=0;i<cs.length;i++){
+    try{
+      var r=await ocrW.recognize(cs[i]());
+      var parts=String(r.data.text).split(/[^0-9]+/).filter(function(s){return s.length===9});
+      if(parts.length) return parts[0];
+    }catch(e){}
+  }
+  return null;
+}
+var qList=[],qi=0,qFull=false,qImg=null,qin=$('#qin');
+function qOpen(list){
+  qList=(list&&list.length)?list:items.filter(function(i){return !safe(i.lr)});
+  if(!qList.length) return;
+  qi=0; $('#qt').hidden=false; qShow();
+}
+function qClose(){ $('#qt').hidden=true; update(); }
+async function qShow(){
+  if(qi>=qList.length){ qClose(); msg.textContent='Done typing. Check the list, then download.'; return; }
+  var it=qList[qi]; qFull=false; qin.value=it.lr||''; $('#qok').textContent=it.lr?'Confirm & next':'Save & next';
+  $('#qcount').textContent='Photo '+(qi+1)+' of '+qList.length;
+  try{ qImg=await loadImg(it.url); }catch(e){ qImg=null; }
+  qDraw(); setTimeout(function(){ qin.focus(); },60);
+}
+function qDraw(){
+  var box=$('#qimg'); box.textContent='';
+  if(!qImg){ box.textContent='Can’t preview this photo. Type the number from the original.'; return; }
+  var W=qImg.naturalWidth,H=qImg.naturalHeight;
+  var c=qFull?draw(qImg,0,0,W,H,1600,0,false):draw(qImg,W*0.35,0,W*0.65,H*0.4,1600,0,false);
+  c.addEventListener('click',function(){ qFull=!qFull; qDraw(); });
+  box.appendChild(c);
+}
+function qDone(save){
+  var it=qList[qi];
+  if(save){
+    var v=safe(qin.value); if(!v) return;
+    var same=(v===safe(it.lr)); it.lr=v; it.inp.value=v; it.state='typed'; chip(it,'ok',same?'Checked':'Typed'); update();
+  }
+  qi++; qShow();
+}
+$('#qok').addEventListener('click',function(){ qDone(true); });
+$('#qskip').addEventListener('click',function(){ qDone(false); });
+$('#qclose').addEventListener('click',qClose);
+qin.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefault(); qDone(true); } });
+quickBtn.addEventListener('click',function(){ qOpen(); });
+chkBtn.addEventListener('click',function(){ qOpen(items.filter(function(i){return i.state==='ocr'||i.state==='ai'})); });
+var pending=[];
+function onFiles(fs){
+  var arr=Array.prototype.slice.call(fs).filter(function(f){ return /^image\//.test(f.type)||/\.(heic|heif|jpe?g|png|webp)$/i.test(f.name); });
+  if(!arr.length){ msg.textContent='No image files found in that selection.'; return; }
+  msg.textContent='';
+  arr.forEach(function(f){ pending.push(addItem(f)); });
+  update(); run(pending);
+}
+$('#file').addEventListener('change',function(e){ onFiles(e.target.files); e.target.value=''; });
+var drop=$('#drop');
+['dragenter','dragover'].forEach(function(n){ drop.addEventListener(n,function(e){e.preventDefault();drop.classList.add('over')}); });
+['dragleave','drop'].forEach(function(n){ drop.addEventListener(n,function(e){e.preventDefault();drop.classList.remove('over')}); });
+drop.addEventListener('drop',function(e){ if(e.dataTransfer&&e.dataTransfer.files) onFiles(e.dataTransfer.files); });
+suffixEl.addEventListener('input',update);
+clearBtn.addEventListener('click',function(){ items.forEach(function(i){URL.revokeObjectURL(i.url)}); items=[]; pending.length=0; list.textContent=''; msg.textContent=''; update(); });
+
+function why(e){
+  if(!e) return 'Save failed.';
+  if(e.code==='declined') return 'Save cancelled.';
+  if(e.code==='rejected_extension') return 'This file type can’t be saved on its own here. Use the ZIP instead.';
+  if(e.code==='host_unavailable') return 'This app can’t save files. Open the page in a browser or on a computer.';
+  if(e.code==='rate_limited') return 'Please wait a moment and try again.';
+  return 'Save failed ('+(e.code||'error')+').';
+}
+async function saveOne(it){
+  var n=names().get(it); if(!canSave()||!n) return;
+  try{ await doSave(n,it.file); msg.textContent='Saved '+n; }catch(e){ msg.textContent=why(e); }
+}
+zipBtn.addEventListener('click',async function(){
+  var nm=names(); if(!canSave()||!nm.size) return;
+  zipBtn.disabled=true; msg.textContent='Building ZIP…';
+  try{
+    var zip=new JSZip();
+    nm.forEach(function(n,it){ zip.file(n,it.file,{binary:true}); });
+    var blob=await zip.generateAsync({type:'blob',compression:'STORE'});
+    var d=new Date().toISOString().slice(0,10);
+    await doSave('POD_renamed_'+d+'.zip',blob);
+    msg.textContent='ZIP saved with '+nm.size+' file'+(nm.size>1?'s':'')+'.';
+  }catch(e){ msg.textContent=why(e); }
+  update();
+});
+if(!Z&&!det) msg.textContent='Barcode reader could not load. You can still type LR numbers by hand.';
+update();
+})();
+</script>
+</body>
+</html>
