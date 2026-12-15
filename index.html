@@ -20,7 +20,9 @@ h1{font-size:22px;margin:4px 0 2px}
 #drop.over{border-color:var(--accent)}
 #drop b{display:block;font-size:16px}
 #drop span{color:var(--muted);font-size:13px}
-#file{display:none}
+#file,#cam{display:none}
+.camb{display:inline-block;background:var(--accent);color:var(--accent-fg);border-radius:8px;padding:9px 16px;font-weight:600;cursor:pointer}
+select{font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
 .bar label{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
 input[type=text]{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;min-width:0}
@@ -41,6 +43,7 @@ button:disabled{opacity:.45;cursor:default}
 .chip.ok{color:var(--ok);border-color:var(--ok)}
 .chip.warn{color:var(--warn);border-color:var(--warn)}
 .chip.btn{cursor:pointer;text-decoration:underline}
+.wn{color:var(--warn);font-size:13px;margin-top:6px}
 .side{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
 .side button{padding:5px 10px;font-size:13px}
 .note{color:var(--muted);font-size:13px;margin-top:18px}
@@ -58,10 +61,17 @@ html,body{max-width:100%;overflow-x:hidden}
 <body>
 <main>
 <h1>POD Renamer</h1>
-<p class="sub">Upload your POD photos. Each one is renamed with its LR number, read from the barcode, and the original files are kept untouched.</p>
+<p class="sub">Take or upload POD photos. Each one is cropped to the paper at full resolution and named with its LR number, read from the barcode.</p>
 
 <label id="drop" for="file"><b>Tap to choose photos, or drop them here</b><span>Select as many as you like. Everything is processed on your device.</span></label>
 <input id="file" type="file" accept="image/*" multiple>
+<div class="bar">
+  <label class="camb" for="cam">📷 Take photo</label>
+  <input id="cam" type="file" accept="image/*" capture="environment">
+  <label>Auto-crop paper <select id="crop"><option value="jpg">On, JPEG (high quality)</option><option value="png">On, PNG (lossless, big files)</option><option value="off">Off, keep original files</option></select></label>
+  <label><input type="checkbox" id="fix" checked> Straighten tilted slips</label>
+  <label><input type="checkbox" id="keepo" checked> Also keep originals in the ZIP</label>
+</div>
 
 <div class="bar">
   <label>Text after LR (optional) <input id="suffix" type="text" placeholder="e.g. _POD" size="9"></label>
@@ -75,7 +85,7 @@ html,body{max-width:100%;overflow-x:hidden}
 <div id="msg"></div>
 <div id="list"></div>
 
-<p class="note">The ZIP stores your original image files exactly as they are, with no re-compression, so there is no quality loss. If a barcode can’t be read, the page tries OCR (reading the printed number), and then you can ask Claude or type it. Check any number that isn’t marked “Found” against the photo.</p>
+<p class="note">With auto-crop on, each photo is cropped at its full resolution and saved as a high-quality JPEG (or PNG). Choose Off to keep your original files byte for byte. If a barcode can’t be read, the page tries OCR (reading the printed number), and then you can ask Claude or type it. Check any number that isn’t marked “Found” against the photo.</p>
 </main>
 
 <div id="qt" hidden>
@@ -91,7 +101,7 @@ html,body{max-width:100%;overflow-x:hidden}
 (function(){
 var $=function(s){return document.querySelector(s)};
 var items=[],dl=null,busy=false,uid=0,sampleFn=null;
-var list=$('#list'),msg=$('#msg'),sum=$('#sum'),zipBtn=$('#zip'),clearBtn=$('#clear'),suffixEl=$('#suffix'),askAll=$('#askall'),quickBtn=$('#quick'),chkBtn=$('#chk');
+var list=$('#list'),msg=$('#msg'),sum=$('#sum'),zipBtn=$('#zip'),clearBtn=$('#clear'),suffixEl=$('#suffix'),askAll=$('#askall'),quickBtn=$('#quick'),chkBtn=$('#chk'),cropSel=$('#crop'),keepO=$('#keepo'),fixEl=$('#fix');
 
 try{ if(window.claude&&claude.use){
   claude.use('downloads').then(function(d){dl=d;update();}).catch(function(){});
@@ -172,7 +182,7 @@ function names(){
   var used={},out=new Map();
   items.forEach(function(it){
     if(!safe(it.lr)) return;
-    var b=baseName(it),e=extOf(it.file),n=b+e,k=1;
+    var b=baseName(it),e=outExt(it),n=b+e,k=1;
     while(used[n.toLowerCase()]){ k++; n=b+'_'+k+e; }
     used[n.toLowerCase()]=1; out.set(it,n);
   });
@@ -183,7 +193,7 @@ function names(){
 function chip(it,cls,txt){ it.chip.className='chip '+cls+(/tap to check/.test(txt)?' btn':''); it.chip.textContent=txt; }
 function update(){
   var nm=names(), ready=nm.size, miss=items.length-ready;
-  var dups=0; nm.forEach(function(n,it){ if(n!==safe(it.lr)+safe(suffixEl.value)+extOf(it.file)) dups++; });
+  var dups=0; nm.forEach(function(n,it){ if(n!==safe(it.lr)+safe(suffixEl.value)+outExt(it)) dups++; });
   zipBtn.disabled=!(canSave()&&ready&&!busy);
   zipBtn.textContent=ready?'Download all ('+ready+') as ZIP':'Download all (ZIP)';
   var unread=items.filter(function(i){return i.state==='miss'&&!safe(i.lr)}).length;
@@ -193,10 +203,10 @@ function update(){
   chkBtn.hidden=!tochk; chkBtn.disabled=busy; chkBtn.textContent='Check '+tochk+' OCR/Claude read'+(tochk>1?'s':'');
   clearBtn.disabled=!items.length;
   sum.textContent=items.length?(ready+' of '+items.length+' named'+(miss?' · '+miss+' need an LR number':'')+(dups?' · '+dups+' duplicate LR, numbered _2, _3':'')):'';
-  items.forEach(function(it){ it.save.disabled=!(canSave()&&safe(it.lr)); it.ext.textContent=extOf(it.file); });
+  items.forEach(function(it){ it.save.disabled=!(canSave()&&safe(it.lr)); it.ext.textContent=outExt(it); });
   if(!canSave()&&items.length&&!msg.textContent) msg.textContent='Saving is not available in this view. Open the page in your browser to download.';
 }
-function addItem(file){
+function addItem(file,top){
   var it={id:++uid,file:file,lr:'',url:URL.createObjectURL(file)};
   var el=document.createElement('div'); el.className='card';
   var im=document.createElement('img'); im.alt=''; im.src=it.url;
@@ -211,16 +221,18 @@ function addItem(file){
   var sv=document.createElement('button'); sv.textContent='Save'; sv.disabled=true;
   var rm=document.createElement('button'); rm.textContent='Remove';
   var ai=document.createElement('button'); ai.textContent='Ask Claude'; ai.hidden=true;
-  side.appendChild(ch); side.appendChild(sv); side.appendChild(ai); side.appendChild(rm);
-  mid.appendChild(o); mid.appendChild(row); mid.appendChild(side);
+  var rt=document.createElement('button'); rt.textContent='Rotate ↻'; rt.addEventListener('click',function(){ rotateItem(it); });
+  side.appendChild(ch); side.appendChild(sv); side.appendChild(ai); side.appendChild(rt); side.appendChild(rm);
+  var nt=document.createElement('div'); nt.className='wn'; nt.hidden=true; it.note=nt;
+  mid.appendChild(o); mid.appendChild(row); mid.appendChild(side); mid.appendChild(nt);
   el.appendChild(im); el.appendChild(mid);
-  it.el=el; it.inp=inp; it.chip=ch; it.ext=ext; it.save=sv; it.ai=ai; it.state='queued';
+  it.el=el; it.im=im; it.inp=inp; it.chip=ch; it.ext=ext; it.save=sv; it.ai=ai; it.state='queued';
   ai.addEventListener('click',function(){ askClaude([it]); });
   ch.addEventListener('click',function(){ if(/tap to check/.test(ch.textContent)) qOpen([it]); });
   inp.addEventListener('input',function(){ it.lr=inp.value; if(it.state!=='ok'){ chip(it,safe(it.lr)?'ok':'warn',safe(it.lr)?'Typed':'Needs LR'); } update(); });
   sv.addEventListener('click',function(){ saveOne(it); });
-  rm.addEventListener('click',function(){ URL.revokeObjectURL(it.url); items=items.filter(function(x){return x!==it}); el.remove(); update(); });
-  items.push(it); list.appendChild(el);
+  rm.addEventListener('click',function(){ if(it.thumbUrl) URL.revokeObjectURL(it.thumbUrl); URL.revokeObjectURL(it.url); items=items.filter(function(x){return x!==it}); el.remove(); update(); });
+  items.push(it); if(top) list.insertBefore(el,list.firstChild); else list.appendChild(el);
   return it;
 }
 async function run(queue){
@@ -230,7 +242,13 @@ async function run(queue){
     chip(it,'','Reading…');
     var lr=null;
     var viaOcr=false;
-    try{ var img=await loadImg(it.url); lr=await readLR(img); if(!lr&&window.Tesseract){ chip(it,'','Reading text…'); lr=await ocrLR(img); viaOcr=!!lr; } }catch(e){ it.broken=true; }
+    try{
+      var img=await loadImg(it.url), rimg=img;
+      if(cropSel.value!=='off'){ chip(it,'','Cropping…'); try{ rimg=await autoCrop(it,img,cropSel.value); }catch(e){ rimg=img; } chip(it,'','Reading…'); }
+      lr=await readLR(rimg);
+      if(!lr&&rimg!==img) lr=await readLR(img);
+      if(!lr&&window.Tesseract){ chip(it,'','Reading text…'); lr=await ocrLR(rimg); viaOcr=!!lr; }
+    }catch(e){ it.broken=true; }
     if(items.indexOf(it)<0) continue;
     if(lr){ it.lr=lr; it.inp.value=lr; it.state=viaOcr?'ocr':'ok'; chip(it,viaOcr?'warn':'ok',viaOcr?'OCR read · tap to check':'Found'); }
     else{ it.state='miss'; chip(it,'warn',it.broken?'Can’t preview, type LR':'Not read, type LR'); it.ai.hidden=!sampleFn; }
@@ -247,7 +265,7 @@ async function askClaude(arr){
     var it=todo[k]; chip(it,'','Asking Claude…'); msg.textContent='Asking Claude ('+(k+1)+' of '+todo.length+')…';
     var tm=0;
     try{
-      var img=await loadImg(it.url);
+      var img=await loadImg(it.thumbUrl||it.url);
       var ctl=new AbortController(); tm=setTimeout(function(){ctl.abort()},40000);
       var c=draw(img,0,0,img.naturalWidth,img.naturalHeight,1800,0,false);
       var blob=await new Promise(function(r){ c.toBlob(r,'image/jpeg',0.88); });
@@ -270,6 +288,139 @@ async function askClaude(arr){
   if(openQ) qOpen();
 }
 askAll.addEventListener('click',function(){ askClaude(items.filter(function(i){return i.state==='miss'&&!safe(i.lr)})); });
+function homog(q){
+  var x0=q[0][0],y0=q[0][1],x1=q[1][0],y1=q[1][1],x2=q[2][0],y2=q[2][1],x3=q[3][0],y3=q[3][1];
+  var dx1=x1-x2,dx2=x3-x2,dx3=x0-x1+x2-x3,dy1=y1-y2,dy2=y3-y2,dy3=y0-y1+y2-y3,gg=0,hh=0;
+  if(Math.abs(dx3)>1e-9||Math.abs(dy3)>1e-9){ var den=dx1*dy2-dx2*dy1; gg=(dx3*dy2-dx2*dy3)/den; hh=(dx1*dy3-dx3*dy1)/den; }
+  return [x1-x0+gg*x1,x3-x0+hh*x3,x0,y1-y0+gg*y1,y3-y0+hh*y3,y0,gg,hh];
+}
+function grow(q,f){
+  var cx=(q[0][0]+q[1][0]+q[2][0]+q[3][0])/4,cy=(q[0][1]+q[1][1]+q[2][1]+q[3][1])/4;
+  return q.map(function(p){ return [cx+(p[0]-cx)*f,cy+(p[1]-cy)*f]; });
+}
+function needWarp(q,W,H){
+  var i,p,e=0.012;
+  for(i=0;i<4;i++){ p=q[i]; if(p[0]<W*e||p[0]>W*(1-e)||p[1]<H*e||p[1]>H*(1-e)) return false; }
+  function L(a,b){ return Math.hypot(q[a][0]-q[b][0],q[a][1]-q[b][1]); }
+  function A(a,b){ return Math.atan2(q[b][1]-q[a][1],q[b][0]-q[a][0])*180/Math.PI; }
+  if(Math.abs(A(0,1))>0.6||Math.abs(A(3,2))>0.6) return true;
+  if(Math.abs(Math.abs(A(0,3))-90)>0.6||Math.abs(Math.abs(A(1,2))-90)>0.6) return true;
+  return Math.abs(L(0,1)/L(3,2)-1)>0.012||Math.abs(L(0,3)/L(1,2)-1)>0.012;
+}
+async function warp(img,q0){
+  var W=img.naturalWidth,H=img.naturalHeight,q=grow(q0,1.003);
+  function D(a,b){ return Math.hypot(a[0]-b[0],a[1]-b[1]); }
+  var ow=Math.round(Math.max(D(q[0],q[1]),D(q[3],q[2]))),oh=Math.round(Math.max(D(q[0],q[3]),D(q[1],q[2])));
+  if(ow*oh>16000000){ var f=Math.sqrt(16000000/(ow*oh)); ow=Math.floor(ow*f); oh=Math.floor(oh*f); }
+  if(ow<50||oh<50) return null;
+  var sc=document.createElement('canvas'); sc.width=W; sc.height=H;
+  var sx=sc.getContext('2d',{willReadFrequently:true}); sx.drawImage(img,0,0);
+  var src=sx.getImageData(0,0,W,H).data;
+  var oc=document.createElement('canvas'); oc.width=ow; oc.height=oh;
+  var ox=oc.getContext('2d'),out=ox.createImageData(ow,oh),dst=out.data,m=homog(q);
+  var x,y,u,v,d,X,Y,xi,yi,fx,fy,i0,i1,i2,i3,o=0,w1,w2,w3,w4;
+  for(y=0;y<oh;y++){
+    v=(y+0.5)/oh;
+    for(x=0;x<ow;x++){
+      u=(x+0.5)/ow; d=m[6]*u+m[7]*v+1;
+      X=(m[0]*u+m[1]*v+m[2])/d-0.5; Y=(m[3]*u+m[4]*v+m[5])/d-0.5;
+      if(X<0)X=0; else if(X>W-1.001)X=W-1.001;
+      if(Y<0)Y=0; else if(Y>H-1.001)Y=H-1.001;
+      xi=X|0; yi=Y|0; fx=X-xi; fy=Y-yi;
+      i0=(yi*W+xi)*4; i1=i0+4; i2=i0+W*4; i3=i2+4;
+      w1=(1-fx)*(1-fy); w2=fx*(1-fy); w3=(1-fx)*fy; w4=fx*fy;
+      dst[o]=src[i0]*w1+src[i1]*w2+src[i2]*w3+src[i3]*w4;
+      dst[o+1]=src[i0+1]*w1+src[i1+1]*w2+src[i2+1]*w3+src[i3+1]*w4;
+      dst[o+2]=src[i0+2]*w1+src[i1+2]*w2+src[i2+2]*w3+src[i3+2]*w4;
+      dst[o+3]=255; o+=4;
+    }
+    if((y&63)===63) await new Promise(function(r){ setTimeout(r,0); });
+  }
+  ox.putImageData(out,0,0);
+  return oc;
+}
+async function rotateItem(it){
+  try{
+    var img=await loadImg(it.thumbUrl||it.url),W=img.naturalWidth,H=img.naturalHeight;
+    var c=document.createElement('canvas'); c.width=H; c.height=W;
+    var x=c.getContext('2d'); x.translate(H,0); x.rotate(Math.PI/2); x.drawImage(img,0,0);
+    var png=it.outExt==='.png';
+    var blob=await new Promise(function(r){ c.toBlob(r,png?'image/png':'image/jpeg',0.97); });
+    if(!blob) return;
+    if(it.thumbUrl) URL.revokeObjectURL(it.thumbUrl);
+    it.out=blob; it.outExt=png?'.png':'.jpg'; it.thumbUrl=URL.createObjectURL(blob); it.im.src=it.thumbUrl; update();
+  }catch(e){ msg.textContent='Could not rotate this photo.'; }
+}
+function outExt(it){ return it.outExt||extOf(it.file); }
+function setCut(it,cut){
+  if(!it.note) return;
+  if(cut&&cut.length){ it.note.textContent='The slip looks cut off on the '+cut.join(' and ')+' side of the photo. Retake it with the whole page inside the frame.'; it.note.hidden=false; }
+  else it.note.hidden=true;
+}
+function paperBox(img){
+  var W=img.naturalWidth,H=img.naturalHeight,s=Math.min(1,480/Math.max(W,H)),w=Math.max(8,Math.round(W*s)),h=Math.max(8,Math.round(H*s));
+  var c=document.createElement('canvas'); c.width=w; c.height=h;
+  var x=c.getContext('2d',{willReadFrequently:true}); x.drawImage(img,0,0,w,h);
+  var p=x.getImageData(0,0,w,h).data,n=w*h,v=new Uint8Array(n),sa=new Uint8Array(n),hs=new Uint32Array(256),i,mx,mn;
+  for(i=0;i<n;i++){ mx=Math.max(p[i*4],p[i*4+1],p[i*4+2]); mn=Math.min(p[i*4],p[i*4+1],p[i*4+2]); v[i]=mx; sa[i]=mx?(mx-mn)*255/mx:0; hs[mx]++; }
+  var cum=0,hi=255; for(i=255;i>=0;i--){ cum+=hs[i]; if(cum>=n*0.1){ hi=i; break; } }
+  var T=hi*0.78,B=4,gw=Math.ceil(w/B),gh=Math.ceil(h/B),cnt=new Uint16Array(gw*gh),g=new Uint8Array(gw*gh),xx,yy;
+  for(yy=0;yy<h;yy++) for(xx=0;xx<w;xx++){ i=yy*w+xx; if(v[i]>=T&&sa[i]<=80) cnt[((yy/B)|0)*gw+((xx/B)|0)]++; }
+  for(i=0;i<gw*gh;i++) g[i]=cnt[i]>=B*B*0.35?1:0;
+  var seen=new Uint8Array(gw*gh),st=new Int32Array(gw*gh),lab=new Uint16Array(gw*gh),cid=0,best=null,k,sp,a,x0,x1,y0,y1,cx,cy;
+  for(k=0;k<gw*gh;k++){
+    if(!g[k]||seen[k]) continue;
+    cid++; sp=0; st[sp++]=k; seen[k]=1; a=0; x0=gw; x1=0; y0=gh; y1=0;
+    while(sp){
+      i=st[--sp]; lab[i]=cid; a++; cx=i%gw; cy=(i/gw)|0;
+      if(cx<x0)x0=cx; if(cx>x1)x1=cx; if(cy<y0)y0=cy; if(cy>y1)y1=cy;
+      if(cx>0&&g[i-1]&&!seen[i-1]){seen[i-1]=1;st[sp++]=i-1;}
+      if(cx<gw-1&&g[i+1]&&!seen[i+1]){seen[i+1]=1;st[sp++]=i+1;}
+      if(cy>0&&g[i-gw]&&!seen[i-gw]){seen[i-gw]=1;st[sp++]=i-gw;}
+      if(cy<gh-1&&g[i+gw]&&!seen[i+gw]){seen[i+gw]=1;st[sp++]=i+gw;}
+    }
+    if(!best||a>best.a) best={a:a,id:cid,x0:x0,x1:x1,y0:y0,y1:y1};
+  }
+  if(!best||best.a<gw*gh*0.12) return {box:null,cut:[]};
+  var E=Math.max(2,Math.round(w*0.012)),cut=[],ink=[0,0,0,0],edge;
+  for(yy=0;yy<h;yy++) for(xx=0;xx<w;xx++){
+    edge=xx<E?0:xx>=w-E?1:yy<E?2:yy>=h-E?3:-1;
+    if(edge<0) continue;
+    i=yy*w+xx;
+    if(v[i]<hi*0.5&&sa[i]<=80&&g[((yy/B)|0)*gw+((xx/B)|0)]) ink[edge]++;
+  }
+  var lim=Math.max(8,E*4);
+  ['left','right','top','bottom'].forEach(function(nm,j){ if(ink[j]>=lim) cut.push(nm); });
+  var tl=null,tr=null,br=null,bl=null,sMin=1e9,sMax=-1e9,dMin=1e9,dMax=-1e9,ss,dd;
+  for(yy=0;yy<h;yy++) for(xx=0;xx<w;xx++){
+    i=yy*w+xx;
+    if(v[i]>=T&&sa[i]<=80&&lab[((yy/B)|0)*gw+((xx/B)|0)]===best.id){
+      ss=xx+yy; dd=xx-yy;
+      if(ss<sMin){sMin=ss;tl=[xx,yy];} if(ss>sMax){sMax=ss;br=[xx,yy];}
+      if(dd>dMax){dMax=dd;tr=[xx,yy];} if(dd<dMin){dMin=dd;bl=[xx,yy];}
+    }
+  }
+  var kx=W/w,ky=H/h,quad=(tl&&tr&&br&&bl)?[tl,tr,br,bl].map(function(p){return [(p[0]+0.5)*kx,(p[1]+0.5)*ky];}):null;
+  var m=1,fx=W/gw,fy=H/gh,bx=Math.max(0,Math.floor((best.x0-m)*fx)),by=Math.max(0,Math.floor((best.y0-m)*fy)),ex=Math.min(W,Math.ceil((best.x1+1+m)*fx)),ey=Math.min(H,Math.ceil((best.y1+1+m)*fy));
+  var bw=ex-bx,bh=ey-by;
+  if((bw>W*0.97&&bh>H*0.97)||bw<W*0.3||bh<H*0.3) return {box:null,cut:cut};
+  return {box:{x:bx,y:by,w:bw,h:bh},cut:cut,quad:quad};
+}
+async function autoCrop(it,img,mode){
+  var r=paperBox(img),b=r.box;
+  setCut(it,r.cut);
+  if(!b||img.naturalWidth*img.naturalHeight>16000000) return img;
+  var c=null;
+  if(fixEl.checked&&r.quad&&!r.cut.length&&needWarp(r.quad,img.naturalWidth,img.naturalHeight)){ try{ c=await warp(img,r.quad); }catch(e){ c=null; } }
+  if(!c){ c=document.createElement('canvas'); c.width=b.w; c.height=b.h;
+    c.getContext('2d').drawImage(img,b.x,b.y,b.w,b.h,0,0,b.w,b.h); }
+  var png=mode==='png';
+  var blob=await new Promise(function(r){ c.toBlob(r,png?'image/png':'image/jpeg',0.97); });
+  if(!blob) return img;
+  if(it.thumbUrl) URL.revokeObjectURL(it.thumbUrl);
+  it.out=blob; it.outExt=png?'.png':'.jpg'; it.thumbUrl=URL.createObjectURL(blob); it.im.src=it.thumbUrl;
+  return await loadImg(it.thumbUrl);
+}
 var standalone=!window.claude;
 function canSave(){ return !!dl||standalone; }
 function doSave(name,data){
@@ -316,7 +467,7 @@ async function qShow(){
   if(qi>=qList.length){ qClose(); msg.textContent='Done typing. Check the list, then download.'; return; }
   var it=qList[qi]; qFull=false; qin.value=it.lr||''; $('#qok').textContent=it.lr?'Confirm & next':'Save & next';
   $('#qcount').textContent='Photo '+(qi+1)+' of '+qList.length;
-  try{ qImg=await loadImg(it.url); }catch(e){ qImg=null; }
+  try{ qImg=await loadImg(it.thumbUrl||it.url); }catch(e){ qImg=null; }
   qDraw(); setTimeout(function(){ qin.focus(); },60);
 }
 function qDraw(){
@@ -342,14 +493,15 @@ qin.addEventListener('keydown',function(e){ if(e.key==='Enter'){ e.preventDefaul
 quickBtn.addEventListener('click',function(){ qOpen(); });
 chkBtn.addEventListener('click',function(){ qOpen(items.filter(function(i){return i.state==='ocr'||i.state==='ai'})); });
 var pending=[];
-function onFiles(fs){
+function onFiles(fs,top){
   var arr=Array.prototype.slice.call(fs).filter(function(f){ return /^image\//.test(f.type)||/\.(heic|heif|jpe?g|png|webp)$/i.test(f.name); });
   if(!arr.length){ msg.textContent='No image files found in that selection.'; return; }
   msg.textContent='';
-  arr.forEach(function(f){ pending.push(addItem(f)); });
+  arr.forEach(function(f){ pending.push(addItem(f,top)); });
   update(); run(pending);
 }
 $('#file').addEventListener('change',function(e){ onFiles(e.target.files); e.target.value=''; });
+$('#cam').addEventListener('change',function(e){ onFiles(e.target.files,true); e.target.value=''; });
 var drop=$('#drop');
 ['dragenter','dragover'].forEach(function(n){ drop.addEventListener(n,function(e){e.preventDefault();drop.classList.add('over')}); });
 ['dragleave','drop'].forEach(function(n){ drop.addEventListener(n,function(e){e.preventDefault();drop.classList.remove('over')}); });
@@ -367,14 +519,14 @@ function why(e){
 }
 async function saveOne(it){
   var n=names().get(it); if(!canSave()||!n) return;
-  try{ await doSave(n,it.file); msg.textContent='Saved '+n; }catch(e){ msg.textContent=why(e); }
+  try{ await doSave(n,it.out||it.file); msg.textContent='Saved '+n; }catch(e){ msg.textContent=why(e); }
 }
 zipBtn.addEventListener('click',async function(){
   var nm=names(); if(!canSave()||!nm.size) return;
   zipBtn.disabled=true; msg.textContent='Building ZIP…';
   try{
     var zip=new JSZip();
-    nm.forEach(function(n,it){ zip.file(n,it.file,{binary:true}); });
+    nm.forEach(function(n,it){ zip.file(n,it.out||it.file,{binary:true}); if(it.out&&keepO.checked) zip.file('originals/'+n.replace(/\.[^.]+$/,'')+'_original'+extOf(it.file),it.file,{binary:true}); });
     var blob=await zip.generateAsync({type:'blob',compression:'STORE'});
     var d=new Date().toISOString().slice(0,10);
     await doSave('POD_renamed_'+d+'.zip',blob);
